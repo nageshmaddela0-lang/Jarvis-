@@ -1,0 +1,135 @@
+name: Build Jarvis
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Write project
+        run: |
+          mkdir -p app/src/main/java/com/me/jarvis
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.me.jarvis'
+            compileSdk 34
+            defaultConfig { applicationId 'com.me.jarvis'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <queries>
+              <intent>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+              </intent>
+              <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+            </queries>
+            <application android:label="Jarvis" android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/me/jarvis/MainActivity.java <<'EOF'
+          package com.me.jarvis;
+
+          import android.app.Activity;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.ResolveInfo;
+          import android.graphics.*;
+          import android.os.Bundle;
+          import android.speech.RecognizerIntent;
+          import android.speech.tts.TextToSpeech;
+          import android.view.*;
+          import android.widget.*;
+          import java.text.SimpleDateFormat;
+          import java.util.*;
+
+          public class MainActivity extends Activity {
+            TextToSpeech tts;
+            TextView text;
+
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              tts = new TextToSpeech(this, s -> {
+                if (s == TextToSpeech.SUCCESS) {
+                  tts.setLanguage(Locale.UK);
+                  tts.setPitch(0.8f);
+                }
+              });
+              LinearLayout root = new LinearLayout(this);
+              root.setOrientation(LinearLayout.VERTICAL);
+              root.setGravity(Gravity.CENTER);
+              root.setBackgroundColor(0xFF050B18);
+              text = new TextView(this);
+              text.setText("Say: open YouTube");
+              text.setTextColor(Color.WHITE);
+              text.setTextSize(20);
+              text.setGravity(Gravity.CENTER);
+              Button talk = new Button(this);
+              talk.setText("TALK");
+              talk.setOnClickListener(v -> listen());
+              root.addView(new Orb(this), 800, 800);
+              root.addView(text);
+              root.addView(talk);
+              setContentView(root);
+            }
+
+            void listen() {
+              Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+              i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+              try { startActivityForResult(i, 1); }
+              catch (Exception e) { say("Voice input is not available. Install the Google app."); }
+            }
+
+            protected void onActivityResult(int req, int res, Intent data) {
+              if (res != RESULT_OK || data == null) return;
+              ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+              if (r != null && !r.isEmpty()) run(r.get(0).toLowerCase().trim());
+            }
+
+            void run(String c) {
+              if (c.startsWith("jarvis ")) c = c.substring(7);
+              if (c.startsWith("open ")) open(c.substring(5));
+              else if (c.contains("time")) say("It is " + new SimpleDateFormat("h:mm a").format(new Date()));
+              else say("I heard: " + c + ". I can't do that yet.");
+            }
+
+            void open(String name) {
+              Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+              String want = name.replace(" ", ""), pkg = null;
+              for (ResolveInfo a : getPackageManager().queryIntentActivities(q, 0)) {
+                String label = a.loadLabel(getPackageManager()).toString().toLowerCase().replace(" ", "");
+                if (label.equals(want)) { pkg = a.activityInfo.packageName; break; }
+                if (pkg == null && label.contains(want)) pkg = a.activityInfo.packageName;
+              }
+              if (pkg == null) { say("I couldn't find " + name); return; }
+              say("Opening " + name);
+              startActivity(getPackageManager().getLaunchIntentForPackage(pkg));
+            }
+
+            void say(String s) {
+              text.setText(s);
+              tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "j");
+            }
+
+            protected void onDestroy() { tts.shutdown(); super.onDestroy(); }
+
+            static class Orb extends View {
+              Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+              Orb(Context c) { super(c); }
+              pro
